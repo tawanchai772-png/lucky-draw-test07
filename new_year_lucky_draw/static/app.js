@@ -1976,6 +1976,7 @@ function runSyncedPresentationSpin(snap) {
       document.getElementById("drawPhaseLabel").textContent = `🎯 หยุดที่: ${winners[0].full_name} — กำลังประกาศผล!`;
       appState.drawAutoTimer = setTimeout(async () => {
         appState.isDrawing = false;
+        syncRemoteCloseWinner("announced");
         showWinnerAnnouncement(winners, snap.prize_status || { remaining_count: snap.prize ? snap.prize.remaining_count : 0 });
         await Promise.all([loadPrizes(), loadWinners()]);
       }, 1100);
@@ -2047,7 +2048,7 @@ function handleMobileRemoteSnapshot(snap) {
     return;
   }
 
-  if (snap.status === "announced" && Array.isArray(snap.winners) && snap.winners.length) {
+  if ((snap.status === "announced" || (snap.status === "spinning" && snap.spin_id === remoteSync.lastSpinId)) && Array.isArray(snap.winners) && snap.winners.length) {
     renderMobileWinners(snap);
     return;
   }
@@ -2132,20 +2133,78 @@ function renderMobileWinners(snap) {
   const winners = snap.winners || [];
   const pr = snap.prize || {};
   document.getElementById("remoteWinnerPrize").textContent = `${pr.prize_type === "grand" ? "👑 " : "🎁 "}${pr.name || ""} (${winners.length} รางวัล)`;
+  const hintEl = document.getElementById("remoteWinnerHint");
+  if (hintEl) hintEl.classList.toggle("hidden", winners.length <= 1);
+
+  if (remoteSync.renderedWinSpinId === snap.spin_id) return;
+  remoteSync.renderedWinSpinId = snap.spin_id;
+
   const listEl = document.getElementById("remoteWinnerList");
   if (listEl) {
+    const showChk = winners.length > 1;
     listEl.innerHTML = winners
       .map(
         (w, i) => `
-      <div style="display:flex;align-items:center;gap:10px;background:rgba(255,255,255,0.06);border:1px solid rgba(255,215,0,0.35);border-radius:12px;padding:10px 12px;text-align:left;">
+      <label style="display:flex;align-items:center;gap:10px;background:rgba(255,255,255,0.06);border:1px solid rgba(255,215,0,0.35);border-radius:12px;padding:10px 12px;text-align:left;cursor:${showChk ? "pointer" : "default"};">
+        ${showChk ? `<input type="checkbox" class="remote-absent-chk" value="${w.winner_id}" data-pid="${w.participant_id}" style="width:20px;height:20px;accent-color:#ef4444;flex-shrink:0;" />` : ""}
         <img src="${escapeHtml(avatarUrl(w.photo_path))}" onerror="this.src='${DEFAULT_AVATAR}'" style="width:44px;height:44px;border-radius:50%;object-fit:cover;border:2px solid #ffd700;flex-shrink:0;" />
         <div style="min-width:0;">
           <div style="font-weight:800;color:#ffffff;font-size:0.98rem;">${i + 1}. ${escapeHtml(w.full_name)}</div>
           <div style="font-size:0.8rem;color:#cbd5e1;">${escapeHtml(formatPersonSubtitle(w))}</div>
         </div>
-      </div>`
+      </label>`
       )
       .join("");
+  }
+}
+
+async function remoteAbsentRedraw() {
+  const snap = remoteSync.lastSnapshot;
+  const winners = (snap && snap.winners) || [];
+  if (!winners.length) return;
+
+  let targetIds = [];
+  let absentPids = [];
+  if (winners.length === 1) {
+    targetIds = [winners[0].winner_id];
+    absentPids = [winners[0].participant_id];
+  } else {
+    const chks = Array.from(document.querySelectorAll("#remoteWinnerList .remote-absent-chk:checked"));
+    if (!chks.length) {
+      return showToast("กรุณาแตะเลือกชื่อผู้ที่ไม่อยู่ในงานก่อนกดจับใหม่", true);
+    }
+    targetIds = chks.map((c) => Number(c.value));
+    absentPids = chks.map((c) => Number(c.dataset.pid)).filter(Boolean);
+  }
+
+  const btn = document.getElementById("remoteRedrawBtn");
+  if (btn) btn.disabled = true;
+  try {
+    let prizeId = snap.prize_id;
+    for (const wid of targetIds) {
+      const res = await apiFetch(`/api/draw/forfeit/${wid}`, { method: "POST" });
+      if (res.prize_id) prizeId = res.prize_id;
+      if (res.absent_participant_id && !sessionAbsentIds.includes(res.absent_participant_id)) {
+        sessionAbsentIds.push(res.absent_participant_id);
+      }
+    }
+    for (const pid of absentPids) {
+      if (pid && !sessionAbsentIds.includes(pid)) sessionAbsentIds.push(pid);
+    }
+    const started = await apiFetch("/api/remote/start", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        prize_id: prizeId,
+        batch_size: targetIds.length,
+        absent_ids: sessionAbsentIds,
+      }),
+    });
+    if (btn) btn.disabled = false;
+    handleMobileRemoteSnapshot(started);
+  } catch (err) {
+    if (btn) btn.disabled = false;
+    showToast(err.message, true);
   }
 }
 
