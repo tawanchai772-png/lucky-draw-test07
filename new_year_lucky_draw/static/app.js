@@ -1690,3 +1690,457 @@ function renderDisplayColumnsSelector() {
     )
     .join("");
 }
+
+
+/* ==================== REAL-TIME REMOTE SYNC & MOBILE CONTROLLER ==================== */
+const remoteSync = {
+  isRemote: false,
+  eventSource: null,
+  pollTimer: null,
+  heartbeatTimer: null,
+  lastSpinId: 0,
+  lastVersion: 0,
+  remoteSpinTimer: null,
+  remoteSpinActive: false,
+  lastSnapshot: null,
+};
+
+function openRemoteQrModal() {
+  const remoteUrl = `${window.location.origin}/?mode=remote`;
+  const urlInp = document.getElementById("remoteShareUrl");
+  const qrImg = document.getElementById("remoteQrImage");
+  if (urlInp) urlInp.value = remoteUrl;
+  if (qrImg) {
+    qrImg.src = `https://api.qrserver.com/v1/create-qr-code/?size=240x240&data=${encodeURIComponent(remoteUrl)}`;
+  }
+  openModal("remoteQrModal");
+}
+
+function copyRemoteUrl() {
+  const urlInp = document.getElementById("remoteShareUrl");
+  if (!urlInp) return;
+  navigator.clipboard?.writeText(urlInp.value).then(
+    () => showToast("คัดลอกลิงก์รีโมทมือถือแล้ว"),
+    () => {
+      urlInp.select();
+      document.execCommand("copy");
+      showToast("คัดลอกลิงก์รีโมทมือถือแล้ว");
+    }
+  );
+}
+
+async function syncRemoteSelectPrize(prizeId, drawCount) {
+  try {
+    await fetch("/api/remote/select-prize", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ prize_id: prizeId, draw_count: drawCount || 1 }),
+    });
+  } catch (_) {}
+}
+
+async function syncRemoteCloseWinner(status) {
+  try {
+    await fetch("/api/remote/close-winner", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ status: status || "ready" }),
+    });
+  } catch (_) {}
+}
+
+function startRemoteSubscription(onSnapshot) {
+  stopRemoteSubscription();
+  if (typeof EventSource !== "undefined") {
+    try {
+      const es = new EventSource("/api/remote/stream");
+      es.onmessage = (ev) => {
+        try {
+          const snap = JSON.parse(ev.data);
+          onSnapshot(snap);
+        } catch (_) {}
+      };
+      remoteSync.eventSource = es;
+    } catch (_) {}
+  }
+  fetch("/api/remote/state")
+    .then((r) => (r.ok ? r.json() : null))
+    .then((snap) => {
+      if (snap) onSnapshot(snap);
+    })
+    .catch(() => {});
+  remoteSync.pollTimer = setInterval(async () => {
+    try {
+      const res = await fetch("/api/remote/state");
+      if (res.ok) {
+        const snap = await res.json();
+        onSnapshot(snap);
+      }
+    } catch (_) {}
+  }, 1500);
+}
+
+function stopRemoteSubscription() {
+  if (remoteSync.eventSource) {
+    try {
+      remoteSync.eventSource.close();
+    } catch (_) {}
+    remoteSync.eventSource = null;
+  }
+  if (remoteSync.pollTimer) {
+    clearInterval(remoteSync.pollTimer);
+    remoteSync.pollTimer = null;
+  }
+}
+
+function updateRemoteStatusBadge(isConnected) {
+  const badge = document.getElementById("drawRemoteStatusBadge");
+  const textEl = document.getElementById("drawRemoteStatusText");
+  if (!badge || !textEl) return;
+  if (isConnected) {
+    badge.classList.remove("waiting");
+    badge.classList.add("ready");
+    textEl.textContent = "✅ พร้อมสำหรับการสุ่มแล้ว";
+  } else {
+    badge.classList.remove("ready");
+    badge.classList.add("waiting");
+    textEl.textContent = "⏳ กำลังรอผู้สุ่ม...";
+  }
+}
+
+function handlePresentationRemoteSnapshot(snap) {
+  if (!snap) return;
+  updateRemoteStatusBadge(Boolean(snap.remote_connected));
+
+  if (snap.status === "spinning" && snap.spin_id && snap.spin_id !== remoteSync.lastSpinId) {
+    remoteSync.lastSpinId = snap.spin_id;
+    remoteSync.lastVersion = snap.version;
+    remoteSync.lastSnapshot = snap;
+    runSyncedPresentationSpin(snap);
+    return;
+  }
+
+  if (!appState.isDrawing && snap.version !== remoteSync.lastVersion) {
+    const overlay = document.getElementById("winnerOverlay");
+    const overlayOpen = overlay && !overlay.classList.contains("hidden");
+    if (overlayOpen && (snap.status === "ready" || snap.status === "idle")) {
+      currentRoundWinners = [];
+      pendingRedrawSlots = [];
+      stopCelebrationFX();
+      overlay.classList.add("hidden");
+      if (snap.status === "idle") {
+        backToPrizeSelect(true);
+      } else if (snap.prize_id) {
+        selectPrizeForDraw(snap.prize_id, true);
+      }
+    } else if (snap.status === "ready" && snap.prize && appState.currentPrize && snap.prize.id === appState.currentPrize.id) {
+      appState.currentPrize = snap.prize;
+      const inp = document.getElementById("drawBatchInput");
+      if (inp && document.activeElement !== inp && snap.draw_count) {
+        inp.value = String(snap.draw_count);
+        updateDrawBatchHint();
+      }
+      const isGrand = snap.prize.prize_type === "grand";
+      document.getElementById("drawPrizeBanner").textContent = `${isGrand ? "👑 GRAND PRIZE: " : "🎁 "}${snap.prize.name} (เหลือ ${snap.prize.remaining_count} รางวัล)`;
+      const noQuota = snap.prize.remaining_count <= 0;
+      document.getElementById("btnStartDraw").disabled = noQuota || snap.prize.eligible_count <= 0;
+      const warnEl = document.getElementById("drawNoQuotaWarning");
+      if (warnEl) warnEl.classList.toggle("hidden", !noQuota);
+    }
+  }
+
+  remoteSync.lastVersion = snap.version;
+  remoteSync.lastSnapshot = snap;
+}
+
+function runSyncedPresentationSpin(snap) {
+  const candidates = Array.isArray(snap.spin_candidates) && snap.spin_candidates.length ? snap.spin_candidates : [];
+  const winners = Array.isArray(snap.winners) ? snap.winners : [];
+  if (!winners.length) return;
+
+  if (snap.prize) {
+    appState.currentPrize = snap.prize;
+  }
+  const selectView = document.getElementById("presPrizeSelectView");
+  const drawView = document.getElementById("presDrawView");
+  if (selectView) selectView.classList.add("hidden");
+  if (drawView) drawView.classList.remove("hidden");
+
+  const overlay = document.getElementById("winnerOverlay");
+  if (overlay && !overlay.classList.contains("hidden")) {
+    stopCelebrationFX();
+    overlay.classList.add("hidden");
+  }
+
+  if (snap.prize) {
+    const isGrand = snap.prize.prize_type === "grand";
+    document.getElementById("drawPrizeBanner").textContent = `${isGrand ? "👑 GRAND PRIZE: " : "🎁 "}${snap.prize.name} (เหลือ ${snap.prize.remaining_count} รางวัล)`;
+  }
+
+  stopDrawTimers();
+  appState.isDrawing = true;
+  document.getElementById("btnStartDraw")?.classList.add("hidden");
+  document.getElementById("drawBatchWrap")?.classList.add("hidden");
+  document.getElementById("btnStopAndPick")?.classList.add("hidden");
+  const backBtn = document.getElementById("btnBackToPrizes");
+  if (backBtn) backBtn.disabled = true;
+
+  const warmUp = [340, 280, 220, 180];
+  const turboFast = Array.from({ length: 50 }, () => 78);
+  const slowDown = [120, 150, 190, 240, 310, 400, 520, 680, 880, 1150];
+  const delays = [...warmUp, ...turboFast, ...slowDown];
+  let step = 0;
+
+  document.getElementById("drawPhaseLabel").textContent = "✨ กำลังสุ่มรายชื่อ (ลุ้นระทึก 10 วินาที)...";
+
+  const runStep = () => {
+    if (!appState.isDrawing) return;
+    const isLast = step === delays.length - 1;
+    const p = isLast
+      ? winners[0]
+      : candidates[step % Math.max(1, candidates.length - 1)] || winners[0];
+    const delay = delays[step];
+    renderPreviewPerson(p);
+    playTickSound();
+    step++;
+    if (step < delays.length) {
+      appState.drawAutoTimer = setTimeout(runStep, delay);
+    } else {
+      document.getElementById("drawPhaseLabel").textContent = `🎯 หยุดที่: ${winners[0].full_name} — กำลังประกาศผล!`;
+      appState.drawAutoTimer = setTimeout(async () => {
+        appState.isDrawing = false;
+        showWinnerAnnouncement(winners, snap.prize_status || { remaining_count: snap.prize ? snap.prize.remaining_count : 0 });
+        await Promise.all([loadPrizes(), loadWinners()]);
+      }, 1100);
+    }
+  };
+
+  runStep();
+}
+
+/* -------------------- MOBILE REMOTE CONTROLLER FUNCTIONS -------------------- */
+async function initRemoteMode() {
+  remoteSync.isRemote = true;
+  document.getElementById("adminMode")?.classList.add("hidden");
+  document.getElementById("presentationMode")?.classList.add("hidden");
+  document.getElementById("remoteControlMode")?.classList.remove("hidden");
+
+  try {
+    const s = await apiFetch("/api/settings");
+    appState.settings = s || {};
+    const evEl = document.getElementById("remoteEventName");
+    const orgEl = document.getElementById("remoteOrgName");
+    if (evEl && s.event_name) evEl.textContent = `📱 ${s.event_name}`;
+    if (orgEl && s.org_name) orgEl.textContent = s.org_name;
+  } catch (_) {}
+
+  const sendHeartbeat = async () => {
+    try {
+      const res = await fetch("/api/remote/heartbeat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: "{}",
+      });
+      const pill = document.getElementById("remoteConnPill");
+      if (pill) pill.textContent = res.ok ? "🟢 เชื่อมต่อจอหลักแล้ว" : "🔴 ขาดการเชื่อมต่อ";
+    } catch (_) {
+      const pill = document.getElementById("remoteConnPill");
+      if (pill) pill.textContent = "🔴 กำลังเชื่อมต่อใหม่...";
+    }
+  };
+  await sendHeartbeat();
+  remoteSync.heartbeatTimer = setInterval(sendHeartbeat, 2500);
+  startRemoteSubscription(handleMobileRemoteSnapshot);
+}
+
+function handleMobileRemoteSnapshot(snap) {
+  if (!snap) return;
+  remoteSync.lastSnapshot = snap;
+
+  if (snap.status === "spinning" && snap.spin_id && snap.spin_id !== remoteSync.lastSpinId) {
+    remoteSync.lastSpinId = snap.spin_id;
+    runSyncedMobileSpin(snap);
+    return;
+  }
+
+  if (remoteSync.remoteSpinActive) return;
+
+  const idleWrap = document.getElementById("remoteIdleWrap");
+  const readyWrap = document.getElementById("remoteReadyWrap");
+  const spinWrap = document.getElementById("remoteSpinWrap");
+  const winWrap = document.getElementById("remoteWinnerWrap");
+
+  if (snap.status === "idle" || !snap.prize) {
+    idleWrap?.classList.remove("hidden");
+    readyWrap?.classList.add("hidden");
+    spinWrap?.classList.add("hidden");
+    winWrap?.classList.add("hidden");
+    return;
+  }
+
+  if (snap.status === "announced" && Array.isArray(snap.winners) && snap.winners.length) {
+    renderMobileWinners(snap);
+    return;
+  }
+
+  idleWrap?.classList.add("hidden");
+  spinWrap?.classList.add("hidden");
+  winWrap?.classList.add("hidden");
+  readyWrap?.classList.remove("hidden");
+
+  const pr = snap.prize;
+  const isGrand = pr.prize_type === "grand";
+  document.getElementById("remotePrizePill").textContent = `${isGrand ? "👑 GRAND PRIZE: " : "🎁 "}${pr.name}`;
+  document.getElementById("remotePrizeQuota").textContent = `คงเหลือ ${pr.remaining_count} / ${pr.quantity} รางวัล • ผู้มีสิทธิ์ ${pr.eligible_count} คน`;
+
+  const cntInp = document.getElementById("remoteDrawCount");
+  if (cntInp && document.activeElement !== cntInp) {
+    cntInp.value = String(snap.draw_count || 1);
+  }
+
+  const startBtn = document.getElementById("remoteStartBtn");
+  const noQuota = pr.remaining_count <= 0 || pr.eligible_count <= 0;
+  if (startBtn) startBtn.disabled = noQuota;
+  document.getElementById("remoteNoQuotaMsg")?.classList.toggle("hidden", !noQuota);
+}
+
+function runSyncedMobileSpin(snap) {
+  clearTimeout(remoteSync.remoteSpinTimer);
+  remoteSync.remoteSpinActive = true;
+
+  document.getElementById("remoteIdleWrap")?.classList.add("hidden");
+  document.getElementById("remoteReadyWrap")?.classList.add("hidden");
+  document.getElementById("remoteWinnerWrap")?.classList.add("hidden");
+  document.getElementById("remoteSpinWrap")?.classList.remove("hidden");
+
+  const pr = snap.prize || {};
+  const isGrand = pr.prize_type === "grand";
+  document.getElementById("remoteSpinPrize").textContent = `${isGrand ? "👑 " : "🎁 "}${pr.name || "กำลังสุ่มรางวัล"}`;
+  document.getElementById("remoteSpinPhase").textContent = "✨ กำลังหมุนสุ่มพร้อมหน้าจอหลัก...";
+
+  const candidates = Array.isArray(snap.spin_candidates) && snap.spin_candidates.length ? snap.spin_candidates : [];
+  const winners = Array.isArray(snap.winners) ? snap.winners : [];
+  if (!winners.length) {
+    remoteSync.remoteSpinActive = false;
+    return;
+  }
+
+  const warmUp = [340, 280, 220, 180];
+  const turboFast = Array.from({ length: 50 }, () => 78);
+  const slowDown = [120, 150, 190, 240, 310, 400, 520, 680, 880, 1150];
+  const delays = [...warmUp, ...turboFast, ...slowDown];
+  let step = 0;
+
+  const runStep = () => {
+    const isLast = step === delays.length - 1;
+    const p = isLast
+      ? winners[0]
+      : candidates[step % Math.max(1, candidates.length - 1)] || winners[0];
+    document.getElementById("remoteSpinAvatar").src = avatarUrl(p.photo_path);
+    document.getElementById("remoteSpinName").textContent = p.full_name || "-";
+    document.getElementById("remoteSpinRole").textContent = formatPersonSubtitle(p) || "";
+    const delay = delays[step];
+    step++;
+    if (step < delays.length) {
+      remoteSync.remoteSpinTimer = setTimeout(runStep, delay);
+    } else {
+      document.getElementById("remoteSpinPhase").textContent = `🎯 หยุดที่: ${winners[0].full_name}!`;
+      remoteSync.remoteSpinTimer = setTimeout(() => {
+        remoteSync.remoteSpinActive = false;
+        renderMobileWinners(snap);
+      }, 1100);
+    }
+  };
+  runStep();
+}
+
+function renderMobileWinners(snap) {
+  document.getElementById("remoteIdleWrap")?.classList.add("hidden");
+  document.getElementById("remoteReadyWrap")?.classList.add("hidden");
+  document.getElementById("remoteSpinWrap")?.classList.add("hidden");
+  document.getElementById("remoteWinnerWrap")?.classList.remove("hidden");
+
+  const winners = snap.winners || [];
+  const pr = snap.prize || {};
+  document.getElementById("remoteWinnerPrize").textContent = `${pr.prize_type === "grand" ? "👑 " : "🎁 "}${pr.name || ""} (${winners.length} รางวัล)`;
+  const listEl = document.getElementById("remoteWinnerList");
+  if (listEl) {
+    listEl.innerHTML = winners
+      .map(
+        (w, i) => `
+      <div style="display:flex;align-items:center;gap:10px;background:rgba(255,255,255,0.06);border:1px solid rgba(255,215,0,0.35);border-radius:12px;padding:10px 12px;text-align:left;">
+        <img src="${escapeHtml(avatarUrl(w.photo_path))}" onerror="this.src='${DEFAULT_AVATAR}'" style="width:44px;height:44px;border-radius:50%;object-fit:cover;border:2px solid #ffd700;flex-shrink:0;" />
+        <div style="min-width:0;">
+          <div style="font-weight:800;color:#ffffff;font-size:0.98rem;">${i + 1}. ${escapeHtml(w.full_name)}</div>
+          <div style="font-size:0.8rem;color:#cbd5e1;">${escapeHtml(formatPersonSubtitle(w))}</div>
+        </div>
+      </div>`
+      )
+      .join("");
+  }
+}
+
+async function confirmRemoteDrawCount() {
+  const snap = remoteSync.lastSnapshot;
+  const pr = snap && snap.prize;
+  if (!pr) return;
+  const n = Math.max(1, parseInt(document.getElementById("remoteDrawCount")?.value, 10) || 1);
+  const won = pr.won_count || 0;
+  const targetQty = won + n;
+  try {
+    await apiFetch(`/api/prizes/${pr.id}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: pr.name,
+        prize_type: pr.prize_type,
+        quantity: targetQty,
+        image_path: pr.image_path || "",
+      }),
+    });
+    const updated = await apiFetch("/api/remote/select-prize", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ prize_id: pr.id, draw_count: n }),
+    });
+    handleMobileRemoteSnapshot(updated);
+    showToast(`ยืนยันจำนวนสุ่มรอบนี้ ${n} รางวัลแล้ว`);
+  } catch (err) {
+    showToast(err.message, true);
+  }
+}
+
+async function startRemoteDraw() {
+  const snap = remoteSync.lastSnapshot;
+  if (!snap || !snap.prize_id) return showToast("ยังไม่ได้เลือกรางวัลบนจอหลัก", true);
+  const btn = document.getElementById("remoteStartBtn");
+  if (btn) btn.disabled = true;
+  const batchSize = Math.max(1, parseInt(document.getElementById("remoteDrawCount")?.value, 10) || 1);
+  try {
+    const res = await apiFetch("/api/remote/start", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        prize_id: snap.prize_id,
+        batch_size: batchSize,
+      }),
+    });
+    handleMobileRemoteSnapshot(res);
+  } catch (err) {
+    if (btn) btn.disabled = false;
+    showToast(err.message, true);
+  }
+}
+
+async function closeRemoteWinner() {
+  try {
+    const res = await apiFetch("/api/remote/close-winner", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ status: "ready" }),
+    });
+    handleMobileRemoteSnapshot(res);
+  } catch (err) {
+    showToast(err.message, true);
+  }
+}
