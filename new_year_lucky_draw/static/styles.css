@@ -1232,3 +1232,10 @@ body.theme-light-modern .remote-status-badge.ready {
   border-radius: 10px;
   padding: 8px;
 }
+
+.draw-name-xl.waiting-remote {
+  color: #f59e0b !important;
+}
+.draw-name-xl.ready-remote {
+  color: #16a34a !important;
+}

@@ -846,224 +846,6 @@ class LuckyDrawHandler(BaseHTTPRequestHandler):
                     conn.close()
 
 
-            if path == "/api/remote/heartbeat":
-                with REMOTE_LOCK:
-                    REMOTE_STATE["remote_last_seen"] = time.time()
-                return self._send_json(get_remote_snapshot())
-
-            if path == "/api/remote/select-prize":
-                prize_id = body.get("prize_id")
-                draw_count = max(1, int(body.get("draw_count") or 1))
-                if not prize_id:
-                    with REMOTE_LOCK:
-                        REMOTE_STATE["status"] = "idle"
-                        REMOTE_STATE["prize_id"] = None
-                        REMOTE_STATE["prize"] = None
-                        REMOTE_STATE["draw_count"] = 1
-                        REMOTE_STATE["winners"] = []
-                        REMOTE_STATE["spin_candidates"] = []
-                        REMOTE_STATE["prize_status"] = None
-                        REMOTE_STATE["version"] += 1
-                        REMOTE_STATE["updated_at"] = time.time()
-                    return self._send_json(get_remote_snapshot())
-
-                conn = get_db_connection()
-                try:
-                    pr = conn.execute("SELECT * FROM prizes WHERE id = ?", (int(prize_id),)).fetchone()
-                    if not pr:
-                        return self._send_json({"error": "ไม่พบรายการรางวัล"}, status=404)
-                    won_cnt = conn.execute(
-                        "SELECT COUNT(*) FROM winners WHERE prize_id = ? AND COALESCE(status, 'won') = 'won'",
-                        (int(prize_id),),
-                    ).fetchone()[0]
-                    elig = get_eligible_participants(conn, int(prize_id), pr["prize_type"])
-                    pr_obj = {
-                        "id": pr["id"],
-                        "name": pr["name"],
-                        "prize_type": pr["prize_type"],
-                        "quantity": pr["quantity"],
-                        "won_count": won_cnt,
-                        "remaining_count": max(0, pr["quantity"] - won_cnt),
-                        "eligible_count": len(elig),
-                        "image_path": pr["image_path"] or "",
-                    }
-                    with REMOTE_LOCK:
-                        REMOTE_STATE["status"] = "ready"
-                        REMOTE_STATE["prize_id"] = pr["id"]
-                        REMOTE_STATE["prize"] = pr_obj
-                        REMOTE_STATE["draw_count"] = draw_count
-                        REMOTE_STATE["winners"] = []
-                        REMOTE_STATE["spin_candidates"] = []
-                        REMOTE_STATE["prize_status"] = {
-                            "quantity": pr["quantity"],
-                            "won_count": won_cnt,
-                            "remaining_count": pr_obj["remaining_count"],
-                        }
-                        REMOTE_STATE["version"] += 1
-                        REMOTE_STATE["updated_at"] = time.time()
-                    return self._send_json(get_remote_snapshot())
-                finally:
-                    conn.close()
-
-            if path == "/api/remote/close-winner":
-                next_status = body.get("status", "ready")
-                with REMOTE_LOCK:
-                    if next_status == "announced":
-                        REMOTE_STATE["status"] = "announced"
-                    elif next_status == "idle" or not REMOTE_STATE.get("prize_id"):
-                        REMOTE_STATE["status"] = "idle"
-                        REMOTE_STATE["prize_id"] = None
-                        REMOTE_STATE["prize"] = None
-                        REMOTE_STATE["winners"] = []
-                        REMOTE_STATE["spin_candidates"] = []
-                    else:
-                        REMOTE_STATE["status"] = "ready"
-                        REMOTE_STATE["winners"] = []
-                        REMOTE_STATE["spin_candidates"] = []
-                    REMOTE_STATE["version"] += 1
-                    REMOTE_STATE["updated_at"] = time.time()
-                return self._send_json(get_remote_snapshot())
-
-            if path == "/api/remote/start":
-                if not DRAW_LOCK.acquire(blocking=False):
-                    return self._send_json({"error": "ระบบกำลังดำเนินการสุ่มรางวัลอยู่ กรุณารอสักครู่"}, status=429)
-                resp_data, resp_status = {}, 500
-                try:
-                    with REMOTE_LOCK:
-                        cur_pid = body.get("prize_id") or REMOTE_STATE.get("prize_id")
-                        cur_n = body.get("batch_size") or REMOTE_STATE.get("draw_count") or 1
-                    if not cur_pid:
-                        return self._send_json({"error": "กรุณาเลือกรางวัลบนหน้าจอหลักก่อน"}, status=400)
-                    prize_id = int(cur_pid)
-                    explicit_n = max(1, int(cur_n))
-                    absent_ids = set(body.get("absent_ids") or [])
-                    conn = get_db_connection()
-                    try:
-                        conn.execute("BEGIN IMMEDIATE")
-                        pr = conn.execute("SELECT * FROM prizes WHERE id = ?", (prize_id,)).fetchone()
-                        if not pr:
-                            conn.execute("ROLLBACK")
-                            resp_data, resp_status = {"error": "ไม่พบรายการรางวัล"}, 404
-                        else:
-                            won_cnt = conn.execute(
-                                "SELECT COUNT(*) FROM winners WHERE prize_id = ? AND COALESCE(status, 'won') = 'won'",
-                                (prize_id,),
-                            ).fetchone()[0]
-                            eligible = get_eligible_participants(conn, prize_id, pr["prize_type"])
-                            filtered_elig = [e for e in eligible if e["id"] not in absent_ids] or eligible
-                            if not filtered_elig:
-                                conn.execute("ROLLBACK")
-                                resp_data, resp_status = {"error": "ไม่มีผู้เข้าร่วมที่มีสิทธิ์สุ่มรางวัลนี้เหลืออยู่"}, 400
-                            else:
-                                max_qty = pr["quantity"]
-                                draw_count = min(explicit_n, len(filtered_elig))
-                                needed_total = won_cnt + draw_count
-                                if needed_total > max_qty:
-                                    conn.execute("UPDATE prizes SET quantity = ? WHERE id = ?", (needed_total, prize_id))
-                                    max_qty = needed_total
-                                pool_copy = list(filtered_elig)
-                                chosen_list = []
-                                while len(chosen_list) < draw_count and pool_copy:
-                                    pick = secrets.choice(pool_copy)
-                                    chosen_list.append(pick)
-                                    pool_copy.remove(pick)
-                                ts = now_iso()
-                                winner_payloads = []
-                                for winner in chosen_list:
-                                    conn.execute(
-                                        """
-                                        INSERT INTO winners (
-                                            prize_id, participant_id, prize_name, prize_type,
-                                            employee_id, full_name, position, department,
-                                            photo_path, extra_data, won_at
-                                        )
-                                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                                        """,
-                                        (
-                                            pr["id"],
-                                            winner["id"],
-                                            pr["name"],
-                                            pr["prize_type"],
-                                            winner["employee_id"],
-                                            winner["full_name"],
-                                            winner["position"],
-                                            winner["department"],
-                                            winner["photo_path"],
-                                            json.dumps(winner["extra_data"], ensure_ascii=False),
-                                            ts,
-                                        ),
-                                    )
-                                    new_wid = conn.execute("SELECT last_insert_rowid()").fetchone()[0]
-                                    winner_payloads.append({
-                                        "winner_id": new_wid,
-                                        "participant_id": winner["id"],
-                                        "prize_id": pr["id"],
-                                        "prize_name": pr["name"],
-                                        "prize_type": pr["prize_type"],
-                                        "employee_id": winner["employee_id"],
-                                        "full_name": winner["full_name"],
-                                        "position": winner["position"],
-                                        "department": winner["department"],
-                                        "photo_path": winner["photo_path"],
-                                        "extra_data": winner["extra_data"],
-                                        "won_at": ts,
-                                    })
-                                conn.execute("COMMIT")
-                                new_won = won_cnt + len(winner_payloads)
-                                new_rem = max(0, max_qty - new_won)
-                                # Build shared spin sequence for synchronized animation on projector & mobile
-                                cands = list(filtered_elig)
-                                spin_seq = [secrets.choice(cands) for _ in range(min(30, max(12, len(cands))))]
-                                if winner_payloads:
-                                    spin_seq.append({
-                                        "id": winner_payloads[0]["participant_id"],
-                                        "full_name": winner_payloads[0]["full_name"],
-                                        "position": winner_payloads[0]["position"],
-                                        "department": winner_payloads[0]["department"],
-                                        "employee_id": winner_payloads[0]["employee_id"],
-                                        "photo_path": winner_payloads[0]["photo_path"],
-                                        "extra_data": winner_payloads[0]["extra_data"],
-                                    })
-                                pr_obj = {
-                                    "id": pr["id"],
-                                    "name": pr["name"],
-                                    "prize_type": pr["prize_type"],
-                                    "quantity": max_qty,
-                                    "won_count": new_won,
-                                    "remaining_count": new_rem,
-                                    "eligible_count": max(0, len(filtered_elig) - len(winner_payloads)),
-                                    "image_path": pr["image_path"] or "",
-                                }
-                                with REMOTE_LOCK:
-                                    REMOTE_STATE["status"] = "spinning"
-                                    REMOTE_STATE["prize_id"] = pr["id"]
-                                    REMOTE_STATE["prize"] = pr_obj
-                                    REMOTE_STATE["draw_count"] = draw_count
-                                    REMOTE_STATE["spin_candidates"] = spin_seq
-                                    REMOTE_STATE["winners"] = winner_payloads
-                                    REMOTE_STATE["prize_status"] = {
-                                        "quantity": max_qty,
-                                        "won_count": new_won,
-                                        "remaining_count": new_rem,
-                                    }
-                                    REMOTE_STATE["spin_id"] += 1
-                                    REMOTE_STATE["spin_started_at"] = time.time()
-                                    REMOTE_STATE["version"] += 1
-                                    REMOTE_STATE["updated_at"] = time.time()
-                                resp_data = get_remote_snapshot()
-                                resp_status = 200
-                    except Exception as e:
-                        try:
-                            conn.execute("ROLLBACK")
-                        except Exception:
-                            pass
-                        resp_data, resp_status = {"error": str(e)}, 500
-                    finally:
-                        conn.close()
-                finally:
-                    DRAW_LOCK.release()
-                return self._send_json(resp_data, status=resp_status)
-
             if path == "/api/settings":
                 conn = get_db_connection()
                 try:
@@ -1293,6 +1075,228 @@ class LuckyDrawHandler(BaseHTTPRequestHandler):
         path = parsed.path
 
         try:
+            if path == "/api/remote/heartbeat":
+                with REMOTE_LOCK:
+                    REMOTE_STATE["remote_last_seen"] = time.time()
+                return self._send_json(get_remote_snapshot())
+
+            if path == "/api/remote/select-prize":
+                body = self._read_json_body()
+                prize_id = body.get("prize_id")
+                draw_count = max(1, int(body.get("draw_count") or 1))
+                if not prize_id:
+                    with REMOTE_LOCK:
+                        REMOTE_STATE["status"] = "idle"
+                        REMOTE_STATE["prize_id"] = None
+                        REMOTE_STATE["prize"] = None
+                        REMOTE_STATE["draw_count"] = 1
+                        REMOTE_STATE["winners"] = []
+                        REMOTE_STATE["spin_candidates"] = []
+                        REMOTE_STATE["prize_status"] = None
+                        REMOTE_STATE["version"] += 1
+                        REMOTE_STATE["updated_at"] = time.time()
+                    return self._send_json(get_remote_snapshot())
+
+                conn = get_db_connection()
+                try:
+                    pr = conn.execute("SELECT * FROM prizes WHERE id = ?", (int(prize_id),)).fetchone()
+                    if not pr:
+                        return self._send_json({"error": "ไม่พบรายการรางวัล"}, status=404)
+                    won_cnt = conn.execute(
+                        "SELECT COUNT(*) FROM winners WHERE prize_id = ? AND COALESCE(status, 'won') = 'won'",
+                        (int(prize_id),),
+                    ).fetchone()[0]
+                    elig = get_eligible_participants(conn, int(prize_id), pr["prize_type"])
+                    pr_obj = {
+                        "id": pr["id"],
+                        "name": pr["name"],
+                        "prize_type": pr["prize_type"],
+                        "quantity": pr["quantity"],
+                        "won_count": won_cnt,
+                        "remaining_count": max(0, pr["quantity"] - won_cnt),
+                        "eligible_count": len(elig),
+                        "image_path": pr["image_path"] or "",
+                    }
+                    with REMOTE_LOCK:
+                        REMOTE_STATE["status"] = "ready"
+                        REMOTE_STATE["prize_id"] = pr["id"]
+                        REMOTE_STATE["prize"] = pr_obj
+                        REMOTE_STATE["draw_count"] = draw_count
+                        REMOTE_STATE["winners"] = []
+                        REMOTE_STATE["spin_candidates"] = []
+                        REMOTE_STATE["prize_status"] = {
+                            "quantity": pr["quantity"],
+                            "won_count": won_cnt,
+                            "remaining_count": pr_obj["remaining_count"],
+                        }
+                        REMOTE_STATE["version"] += 1
+                        REMOTE_STATE["updated_at"] = time.time()
+                    return self._send_json(get_remote_snapshot())
+                finally:
+                    conn.close()
+
+            if path == "/api/remote/close-winner":
+                body = self._read_json_body()
+                next_status = body.get("status", "ready")
+                with REMOTE_LOCK:
+                    if next_status == "announced":
+                        REMOTE_STATE["status"] = "announced"
+                    elif next_status == "idle" or not REMOTE_STATE.get("prize_id"):
+                        REMOTE_STATE["status"] = "idle"
+                        REMOTE_STATE["prize_id"] = None
+                        REMOTE_STATE["prize"] = None
+                        REMOTE_STATE["winners"] = []
+                        REMOTE_STATE["spin_candidates"] = []
+                    else:
+                        REMOTE_STATE["status"] = "ready"
+                        REMOTE_STATE["winners"] = []
+                        REMOTE_STATE["spin_candidates"] = []
+                    REMOTE_STATE["version"] += 1
+                    REMOTE_STATE["updated_at"] = time.time()
+                return self._send_json(get_remote_snapshot())
+
+            if path == "/api/remote/start":
+                body = self._read_json_body()
+                if not DRAW_LOCK.acquire(blocking=False):
+                    return self._send_json({"error": "ระบบกำลังดำเนินการสุ่มรางวัลอยู่ กรุณารอสักครู่"}, status=429)
+                resp_data, resp_status = {}, 500
+                try:
+                    with REMOTE_LOCK:
+                        cur_pid = body.get("prize_id") or REMOTE_STATE.get("prize_id")
+                        cur_n = body.get("batch_size") or REMOTE_STATE.get("draw_count") or 1
+                    if not cur_pid:
+                        return self._send_json({"error": "กรุณาเลือกรางวัลบนหน้าจอหลักก่อน"}, status=400)
+                    prize_id = int(cur_pid)
+                    explicit_n = max(1, int(cur_n))
+                    absent_ids = set(body.get("absent_ids") or [])
+                    conn = get_db_connection()
+                    try:
+                        conn.execute("BEGIN IMMEDIATE")
+                        pr = conn.execute("SELECT * FROM prizes WHERE id = ?", (prize_id,)).fetchone()
+                        if not pr:
+                            conn.execute("ROLLBACK")
+                            resp_data, resp_status = {"error": "ไม่พบรายการรางวัล"}, 404
+                        else:
+                            won_cnt = conn.execute(
+                                "SELECT COUNT(*) FROM winners WHERE prize_id = ? AND COALESCE(status, 'won') = 'won'",
+                                (prize_id,),
+                            ).fetchone()[0]
+                            eligible = get_eligible_participants(conn, prize_id, pr["prize_type"])
+                            filtered_elig = [e for e in eligible if e["id"] not in absent_ids] or eligible
+                            if not filtered_elig:
+                                conn.execute("ROLLBACK")
+                                resp_data, resp_status = {"error": "ไม่มีผู้เข้าร่วมที่มีสิทธิ์สุ่มรางวัลนี้เหลืออยู่"}, 400
+                            else:
+                                max_qty = pr["quantity"]
+                                draw_count = min(explicit_n, len(filtered_elig))
+                                needed_total = won_cnt + draw_count
+                                if needed_total > max_qty:
+                                    conn.execute("UPDATE prizes SET quantity = ? WHERE id = ?", (needed_total, prize_id))
+                                    max_qty = needed_total
+                                pool_copy = list(filtered_elig)
+                                chosen_list = []
+                                while len(chosen_list) < draw_count and pool_copy:
+                                    pick = secrets.choice(pool_copy)
+                                    chosen_list.append(pick)
+                                    pool_copy.remove(pick)
+                                ts = now_iso()
+                                winner_payloads = []
+                                for winner in chosen_list:
+                                    conn.execute(
+                                        """
+                                        INSERT INTO winners (
+                                            prize_id, participant_id, prize_name, prize_type,
+                                            employee_id, full_name, position, department,
+                                            photo_path, extra_data, won_at
+                                        )
+                                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                        """,
+                                        (
+                                            pr["id"],
+                                            winner["id"],
+                                            pr["name"],
+                                            pr["prize_type"],
+                                            winner["employee_id"],
+                                            winner["full_name"],
+                                            winner["position"],
+                                            winner["department"],
+                                            winner["photo_path"],
+                                            json.dumps(winner["extra_data"], ensure_ascii=False),
+                                            ts,
+                                        ),
+                                    )
+                                    new_wid = conn.execute("SELECT last_insert_rowid()").fetchone()[0]
+                                    winner_payloads.append({
+                                        "winner_id": new_wid,
+                                        "participant_id": winner["id"],
+                                        "prize_id": pr["id"],
+                                        "prize_name": pr["name"],
+                                        "prize_type": pr["prize_type"],
+                                        "employee_id": winner["employee_id"],
+                                        "full_name": winner["full_name"],
+                                        "position": winner["position"],
+                                        "department": winner["department"],
+                                        "photo_path": winner["photo_path"],
+                                        "extra_data": winner["extra_data"],
+                                        "won_at": ts,
+                                    })
+                                conn.execute("COMMIT")
+                                new_won = won_cnt + len(winner_payloads)
+                                new_rem = max(0, max_qty - new_won)
+                                # Build shared spin sequence for synchronized animation on projector & mobile
+                                cands = list(filtered_elig)
+                                spin_seq = [secrets.choice(cands) for _ in range(min(30, max(12, len(cands))))]
+                                if winner_payloads:
+                                    spin_seq.append({
+                                        "id": winner_payloads[0]["participant_id"],
+                                        "full_name": winner_payloads[0]["full_name"],
+                                        "position": winner_payloads[0]["position"],
+                                        "department": winner_payloads[0]["department"],
+                                        "employee_id": winner_payloads[0]["employee_id"],
+                                        "photo_path": winner_payloads[0]["photo_path"],
+                                        "extra_data": winner_payloads[0]["extra_data"],
+                                    })
+                                pr_obj = {
+                                    "id": pr["id"],
+                                    "name": pr["name"],
+                                    "prize_type": pr["prize_type"],
+                                    "quantity": max_qty,
+                                    "won_count": new_won,
+                                    "remaining_count": new_rem,
+                                    "eligible_count": max(0, len(filtered_elig) - len(winner_payloads)),
+                                    "image_path": pr["image_path"] or "",
+                                }
+                                with REMOTE_LOCK:
+                                    REMOTE_STATE["status"] = "spinning"
+                                    REMOTE_STATE["prize_id"] = pr["id"]
+                                    REMOTE_STATE["prize"] = pr_obj
+                                    REMOTE_STATE["draw_count"] = draw_count
+                                    REMOTE_STATE["spin_candidates"] = spin_seq
+                                    REMOTE_STATE["winners"] = winner_payloads
+                                    REMOTE_STATE["prize_status"] = {
+                                        "quantity": max_qty,
+                                        "won_count": new_won,
+                                        "remaining_count": new_rem,
+                                    }
+                                    REMOTE_STATE["spin_id"] += 1
+                                    REMOTE_STATE["spin_started_at"] = time.time()
+                                    REMOTE_STATE["version"] += 1
+                                    REMOTE_STATE["updated_at"] = time.time()
+                                resp_data = get_remote_snapshot()
+                                resp_status = 200
+                    except Exception as e:
+                        try:
+                            conn.execute("ROLLBACK")
+                        except Exception:
+                            pass
+                        resp_data, resp_status = {"error": str(e)}, 500
+                    finally:
+                        conn.close()
+                finally:
+                    DRAW_LOCK.release()
+                return self._send_json(resp_data, status=resp_status)
+
+
             if path == "/api/upload-image":
                 ctype = self.headers.get("Content-Type", "")
                 raw = self._read_raw_body()

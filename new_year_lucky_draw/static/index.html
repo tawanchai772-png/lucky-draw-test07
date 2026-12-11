@@ -332,17 +332,13 @@
           <!-- Stage B: Dynamic Lucky Draw Animation -->
       <div id="presDrawView" class="draw-spotlight-card hidden">
         <div id="drawPrizeBanner" class="draw-prize-banner">🎁 รางวัล</div>
-        <div id="drawRemoteStatusBadge" class="remote-status-badge waiting">
-          <span class="remote-dot"></span>
-          <span id="drawRemoteStatusText">⏳ กำลังรอผู้สุ่ม...</span>
-        </div>
-        <div id="drawPhaseLabel" style="color:var(--gold-bright);font-size:1.1rem;font-weight:700;margin-bottom:16px;">
+<div id="drawPhaseLabel" style="color:var(--gold-bright);font-size:1.1rem;font-weight:700;margin-bottom:16px;">
           กดปุ่ม START เพื่อเริ่มสุ่มรายชื่อ
         </div>
 
         <div id="drawPersonWrap" class="draw-person-wrap">
           <img id="drawAvatar" class="draw-avatar-xl" src="/static/default-avatar.svg" onerror="this.src='/static/default-avatar.svg'" alt="Participant" />
-          <div id="drawFullName" class="draw-name-xl">พร้อมสำหรับการสุ่ม</div>
+          <div id="drawFullName" class="draw-name-xl waiting-remote">⏳ กำลังรอผู้สุ่ม...</div>
           <div id="drawRole" class="draw-role-lg">ตำแหน่ง • แผนก</div>
           <div id="drawMetaChips" class="draw-meta-chips"></div>
         </div>

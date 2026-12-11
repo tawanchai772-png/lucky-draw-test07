@@ -759,13 +759,10 @@ async function selectPrizeForDraw(prizeId, skipRemoteSync = false) {
     document.getElementById("drawPrizeBanner").textContent = `${isGrand ? "👑 GRAND PRIZE: " : "🎁 "}${data.prize.name} (เหลือ ${data.prize.remaining_count} รางวัล)`;
     document.getElementById("drawPhaseLabel").textContent = `ผู้มีสิทธิ์ลุ้นรางวัลนี้ทั้งหมด ${data.eligible_count} คน — กด START เพื่อเริ่มสุ่ม`;
     document.getElementById("drawAvatar").src = (data.prize && data.prize.image_path) ? data.prize.image_path : DEFAULT_PRIZE_IMG;
-    document.getElementById("drawFullName").textContent = "พร้อมสำหรับการสุ่ม";
-    document.getElementById("drawRole").textContent = "";
     document.getElementById("drawMetaChips").innerHTML = "";
-
     document.getElementById("btnStartDraw").classList.remove("hidden");
     const noQuota = data.prize.remaining_count <= 0;
-    document.getElementById("btnStartDraw").disabled = noQuota || data.eligible_count <= 0;
+    applyDrawRemoteReadyUI(noQuota, data.eligible_count);
     const warnEl = document.getElementById("drawNoQuotaWarning");
     if (warnEl) warnEl.classList.toggle("hidden", !noQuota);
     const batchWrap = document.getElementById("drawBatchWrap");
@@ -808,7 +805,7 @@ async function confirmDrawBatchQty() {
     });
     pr.quantity = targetQty;
     pr.remaining_count = n;
-    document.getElementById("btnStartDraw").disabled = n <= 0 || appState.eligiblePool.length <= 0;
+    applyDrawRemoteReadyUI(n <= 0, appState.eligiblePool.length);
     const warnEl = document.getElementById("drawNoQuotaWarning");
     if (warnEl) warnEl.classList.toggle("hidden", n > 0);
     const isGrand = pr.prize_type === "grand";
@@ -843,7 +840,7 @@ async function restoreDrawBatchQty() {
     });
     pr.quantity = targetQty;
     pr.remaining_count = origRem;
-    document.getElementById("btnStartDraw").disabled = origRem <= 0 || appState.eligiblePool.length <= 0;
+    applyDrawRemoteReadyUI(origRem <= 0, appState.eligiblePool.length);
     const warnEl = document.getElementById("drawNoQuotaWarning");
     if (warnEl) warnEl.classList.toggle("hidden", origRem > 0);
     inp.value = String(origRem > 0 ? origRem : 1);
@@ -905,7 +902,9 @@ function renderPreviewPerson(person) {
   wrap.classList.add("fade-swap");
   setTimeout(() => {
     document.getElementById("drawAvatar").src = avatarUrl(person.photo_path);
-    document.getElementById("drawFullName").textContent = person.full_name;
+    const fnEl = document.getElementById("drawFullName");
+    fnEl.classList.remove("waiting-remote", "ready-remote");
+    fnEl.textContent = person.full_name;
     document.getElementById("drawRole").textContent = formatPersonSubtitle(person);
 
     const chips = [];
@@ -1793,18 +1792,38 @@ function stopRemoteSubscription() {
   }
 }
 
+function applyDrawRemoteReadyUI(noQuotaOverride = null, eligOverride = null) {
+  const fnEl = document.getElementById("drawFullName");
+  const roleEl = document.getElementById("drawRole");
+  const btn = document.getElementById("btnStartDraw");
+  const pr = appState.currentPrize;
+  const noQuota = noQuotaOverride !== null ? noQuotaOverride : (pr ? pr.remaining_count <= 0 : false);
+  const eligCnt = eligOverride !== null ? eligOverride : appState.eligiblePool.length;
+  const connected = Boolean(remoteSync.isConnected);
+
+  if (!appState.isDrawing && fnEl) {
+    if (connected) {
+      fnEl.classList.remove("waiting-remote");
+      fnEl.classList.add("ready-remote");
+      fnEl.textContent = "พร้อมสำหรับการสุ่ม";
+      if (roleEl) roleEl.textContent = "✅ มือถือเชื่อมต่อแล้ว — กด START เพื่อเริ่มสุ่ม";
+    } else {
+      fnEl.classList.remove("ready-remote");
+      fnEl.classList.add("waiting-remote");
+      fnEl.textContent = "⏳ กำลังรอผู้สุ่ม...";
+      if (roleEl) roleEl.textContent = "กรุณาเชื่อมต่อมือถือเพื่อเริ่มสุ่ม (ปุ่มถูกล็อคไว้ชั่วคราว)";
+    }
+  }
+  if (btn) {
+    btn.disabled = !connected || noQuota || eligCnt <= 0;
+  }
+}
+
 function updateRemoteStatusBadge(isConnected) {
-  const badge = document.getElementById("drawRemoteStatusBadge");
-  const textEl = document.getElementById("drawRemoteStatusText");
-  if (!badge || !textEl) return;
-  if (isConnected) {
-    badge.classList.remove("waiting");
-    badge.classList.add("ready");
-    textEl.textContent = "✅ พร้อมสำหรับการสุ่มแล้ว";
-  } else {
-    badge.classList.remove("ready");
-    badge.classList.add("waiting");
-    textEl.textContent = "⏳ กำลังรอผู้สุ่ม...";
+  remoteSync.isConnected = Boolean(isConnected);
+  const drawView = document.getElementById("presDrawView");
+  if (drawView && !drawView.classList.contains("hidden") && !appState.isDrawing) {
+    applyDrawRemoteReadyUI();
   }
 }
 
@@ -1843,7 +1862,7 @@ function handlePresentationRemoteSnapshot(snap) {
       const isGrand = snap.prize.prize_type === "grand";
       document.getElementById("drawPrizeBanner").textContent = `${isGrand ? "👑 GRAND PRIZE: " : "🎁 "}${snap.prize.name} (เหลือ ${snap.prize.remaining_count} รางวัล)`;
       const noQuota = snap.prize.remaining_count <= 0;
-      document.getElementById("btnStartDraw").disabled = noQuota || snap.prize.eligible_count <= 0;
+      applyDrawRemoteReadyUI(noQuota, snap.prize.eligible_count);
       const warnEl = document.getElementById("drawNoQuotaWarning");
       if (warnEl) warnEl.classList.toggle("hidden", !noQuota);
     }
@@ -1926,8 +1945,9 @@ async function initRemoteMode() {
   document.getElementById("remoteControlMode")?.classList.remove("hidden");
 
   try {
-    const s = await apiFetch("/api/settings");
-    appState.settings = s || {};
+    const res = await apiFetch("/api/settings");
+    const s = (res && res.settings) ? res.settings : (res || {});
+    appState.settings = s;
     const evEl = document.getElementById("remoteEventName");
     const orgEl = document.getElementById("remoteOrgName");
     if (evEl && s.event_name) evEl.textContent = `📱 ${s.event_name}`;
