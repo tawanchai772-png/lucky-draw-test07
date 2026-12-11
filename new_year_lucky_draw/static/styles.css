@@ -1239,3 +1239,52 @@ body.theme-light-modern .remote-status-badge.ready {
 .draw-name-xl.ready-remote {
   color: #16a34a !important;
 }
+
+/* ==================== LENS-STYLE QR CAMERA SCANNER ==================== */
+.qr-scanner-box {
+  position: relative;
+  width: 100%;
+  max-width: 360px;
+  aspect-ratio: 1 / 1;
+  margin: 0 auto 14px;
+  border-radius: 18px;
+  overflow: hidden;
+  background: #090910;
+  border: 2px solid var(--gold);
+}
+.qr-scanner-box video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.qr-viewfinder {
+  position: absolute;
+  inset: 14%;
+  pointer-events: none;
+}
+.qr-corner {
+  position: absolute;
+  width: 28px;
+  height: 28px;
+  border-color: #ffd700;
+  border-style: solid;
+  border-width: 0;
+}
+.qr-corner.tl { top: 0; left: 0; border-top-width: 4px; border-left-width: 4px; border-top-left-radius: 10px; }
+.qr-corner.tr { top: 0; right: 0; border-top-width: 4px; border-right-width: 4px; border-top-right-radius: 10px; }
+.qr-corner.bl { bottom: 0; left: 0; border-bottom-width: 4px; border-left-width: 4px; border-bottom-left-radius: 10px; }
+.qr-corner.br { bottom: 0; right: 0; border-bottom-width: 4px; border-right-width: 4px; border-bottom-right-radius: 10px; }
+.qr-scan-line {
+  position: absolute;
+  left: 6%;
+  right: 6%;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, #ffd700, #38bdf8, #ffd700, transparent);
+  box-shadow: 0 0 10px #ffd700;
+  animation: qrScanMove 2.2s ease-in-out infinite;
+}
+@keyframes qrScanMove {
+  0%, 100% { top: 8%; }
+  50% { top: 90%; }
+}

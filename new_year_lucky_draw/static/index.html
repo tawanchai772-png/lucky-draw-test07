@@ -27,6 +27,7 @@
           กู้คืนข้อมูล (Restore)
           <input type="file" id="restoreFileInput" accept=".json" class="hidden" onchange="restoreBackup(event)" />
         </label>
+        <button class="btn btn-outline btn-sm" onclick="openQrScannerModal()">📷 สแกน QR (กล้อง)</button>
         <button class="btn btn-outline btn-sm" onclick="openRemoteQrModal()">📱 กดสุ่มมือถือ (Remote)</button>
         <button class="btn btn-gold" onclick="switchMode('presentation')">
           🎬 เข้าสู่หน้าจอโปรเจกเตอร์ (Presentation Mode)
@@ -304,6 +305,7 @@
         </div>
       </div>
       <div class="pres-controls">
+        <button class="btn btn-outline btn-sm" onclick="openQrScannerModal()">📷 สแกน QR (กล้อง)</button>
         <button class="btn btn-outline btn-sm" onclick="openRemoteQrModal()">📱 กดสุ่มมือถือ (Remote)</button>
         <button id="presSoundBtn" class="btn btn-outline btn-sm" onclick="toggleSoundQuick()">🔊 เสียง: เปิด</button>
         <button class="btn btn-outline btn-sm" onclick="toggleFullscreen()">⛶ เต็มหน้าจอ</button>
@@ -658,8 +660,36 @@
     </div>
   </div>
 
+    <!-- Lens-style QR Camera Scanner Modal -->
+  <div id="qrScannerModal" class="modal-backdrop hidden">
+    <div class="modal-box" style="max-width:420px;text-align:center;">
+      <div class="modal-header">
+        <h3 class="modal-title">📷 สแกน QR Code (Camera Lens)</h3>
+        <button class="btn btn-outline btn-sm" onclick="closeQrScannerModal()">✕</button>
+      </div>
+      <p style="color:var(--text-muted);font-size:0.88rem;margin-bottom:12px;">
+        ส่องกล้องไปที่ QR Code บนหน้าจอโปรเจกเตอร์เพื่อเปิดหน้ากดสุ่มมือถือทันที
+      </p>
+      <div class="qr-scanner-box">
+        <video id="qrVideo" playsinline autoplay muted></video>
+        <div class="qr-viewfinder">
+          <span class="qr-corner tl"></span>
+          <span class="qr-corner tr"></span>
+          <span class="qr-corner bl"></span>
+          <span class="qr-corner br"></span>
+          <div class="qr-scan-line"></div>
+        </div>
+      </div>
+      <div id="qrScanStatus" style="font-size:0.9rem;font-weight:700;color:var(--gold-bright);margin-bottom:12px;">
+        ⏳ กำลังเปิดกล้อง...
+      </div>
+      <button type="button" class="btn btn-outline" style="width:100%;" onclick="closeQrScannerModal()">ปิดกล้อง</button>
+    </div>
+  </div>
+
   <div id="toast" class="toast hidden"></div>
 
+  <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js"></script>
   <script src="/static/app.js"></script>
 </body>
 </html>

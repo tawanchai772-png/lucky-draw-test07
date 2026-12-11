@@ -2164,3 +2164,107 @@ async function closeRemoteWinner() {
     showToast(err.message, true);
   }
 }
+
+
+/* ==================== IN-APP CAMERA QR SCANNER (LENS-STYLE) ==================== */
+const qrScannerState = {
+  stream: null,
+  rafId: null,
+  active: false,
+  canvas: null,
+  ctx: null,
+  detector: null,
+};
+
+async function openQrScannerModal() {
+  openModal("qrScannerModal");
+  const statusEl = document.getElementById("qrScanStatus");
+  const videoEl = document.getElementById("qrVideo");
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    if (statusEl) statusEl.textContent = "⚠️ เบราว์เซอร์นี้ไม่รองรับการเปิดกล้อง (ต้องเปิดผ่าน HTTPS)";
+    return;
+  }
+  if (statusEl) statusEl.textContent = "⏳ กำลังเปิดกล้อง...";
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { ideal: "environment" } },
+      audio: false,
+    });
+    qrScannerState.stream = stream;
+    qrScannerState.active = true;
+    videoEl.srcObject = stream;
+    await videoEl.play();
+    if ("BarcodeDetector" in window) {
+      try {
+        qrScannerState.detector = new window.BarcodeDetector({ formats: ["qr_code"] });
+      } catch (_) {
+        qrScannerState.detector = null;
+      }
+    }
+    if (statusEl) statusEl.textContent = "📷 ส่องไปที่ QR Code เพื่อสแกนอัตโนมัติ...";
+    scanQrFrameLoop();
+  } catch (err) {
+    if (statusEl) statusEl.textContent = "❌ ไม่สามารถเข้าถึงกล้องได้: " + (err.message || "กรุณาอนุญาตสิทธิ์กล้อง");
+  }
+}
+
+function closeQrScannerModal() {
+  qrScannerState.active = false;
+  if (qrScannerState.rafId) {
+    cancelAnimationFrame(qrScannerState.rafId);
+    qrScannerState.rafId = null;
+  }
+  if (qrScannerState.stream) {
+    qrScannerState.stream.getTracks().forEach((t) => t.stop());
+    qrScannerState.stream = null;
+  }
+  const videoEl = document.getElementById("qrVideo");
+  if (videoEl) videoEl.srcObject = null;
+  closeModal("qrScannerModal");
+}
+
+async function scanQrFrameLoop() {
+  if (!qrScannerState.active) return;
+  const videoEl = document.getElementById("qrVideo");
+  const statusEl = document.getElementById("qrScanStatus");
+  if (videoEl && videoEl.readyState >= 2) {
+    let rawValue = null;
+    if (qrScannerState.detector) {
+      try {
+        const codes = await qrScannerState.detector.detect(videoEl);
+        if (codes && codes.length && codes[0].rawValue) {
+          rawValue = codes[0].rawValue;
+        }
+      } catch (_) {}
+    }
+    if (!rawValue && typeof window.jsQR === "function") {
+      const w = videoEl.videoWidth;
+      const h = videoEl.videoHeight;
+      if (w > 0 && h > 0) {
+        if (!qrScannerState.canvas) {
+          qrScannerState.canvas = document.createElement("canvas");
+          qrScannerState.ctx = qrScannerState.canvas.getContext("2d", { willReadFrequently: true });
+        }
+        qrScannerState.canvas.width = w;
+        qrScannerState.canvas.height = h;
+        qrScannerState.ctx.drawImage(videoEl, 0, 0, w, h);
+        const imgData = qrScannerState.ctx.getImageData(0, 0, w, h);
+        const code = window.jsQR(imgData.data, w, h, { inversionAttempts: "dontInvert" });
+        if (code && code.data) {
+          rawValue = code.data;
+        }
+      }
+    }
+    if (rawValue) {
+      if (statusEl) statusEl.textContent = "✅ สแกนสำเร็จ! กำลังเปิดหน้าควบคุม...";
+      closeQrScannerModal();
+      if (/^https?:\/\//i.test(rawValue)) {
+        window.location.href = rawValue;
+      } else {
+        showToast("พบ QR: " + rawValue);
+      }
+      return;
+    }
+  }
+  qrScannerState.rafId = requestAnimationFrame(scanQrFrameLoop);
+}
