@@ -1565,11 +1565,7 @@ class LuckyDrawHandler(BaseHTTPRequestHandler):
                 prize_type = body.get("prize_type", "normal")
                 if prize_type not in ("normal", "grand"):
                     prize_type = "normal"
-                won_cnt_pr = conn.execute(
-                    "SELECT COUNT(*) FROM winners WHERE prize_id = ? AND COALESCE(status, 'won') = 'won'",
-                    (pr_id,),
-                ).fetchone()[0]
-                quantity = max(1, won_cnt_pr, int(body.get("quantity", 1)))
+                quantity = max(1, int(body.get("quantity", 1)))
                 image_path = (body.get("image_path") or "").strip()
                 if image_path and image_path.startswith(("http://", "https://")):
                     try:
@@ -2082,7 +2078,7 @@ class LuckyDrawHandler(BaseHTTPRequestHandler):
                 prize_type = body.get("prize_type", "normal")
                 if prize_type not in ("normal", "grand"):
                     prize_type = "normal"
-                quantity = 1 if prize_type == "grand" else max(1, int(body.get("quantity", 1)))
+                quantity = max(1, int(body.get("quantity", 1)))
                 image_path = (body.get("image_path") or "").strip()
                 if image_path and image_path.startswith(("http://", "https://")):
                     try:
