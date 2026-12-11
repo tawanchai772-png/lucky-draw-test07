@@ -1288,3 +1288,213 @@ body.theme-light-modern .remote-status-badge.ready {
   0%, 100% { top: 8%; }
   50% { top: 90%; }
 }
+
+/* ==================== WELCOME LANDING SCREEN ==================== */
+.welcome-screen {
+  min-height: 100vh;
+  background: radial-gradient(circle at 20% 15%, rgba(220, 38, 38, 0.22), transparent 45%),
+              radial-gradient(circle at 80% 20%, rgba(245, 158, 11, 0.22), transparent 45%),
+              linear-gradient(160deg, #160912 0%, #0b0b14 60%, #170d10 100%);
+  color: #f8fafc;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 28px 18px;
+}
+.welcome-container {
+  width: 100%;
+  max-width: 1120px;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+.welcome-hero {
+  background: rgba(24, 20, 34, 0.86);
+  border: 1px solid rgba(255, 215, 0, 0.35);
+  border-radius: 26px;
+  padding: 32px 28px;
+  text-align: center;
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(14px);
+}
+.welcome-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 16px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, rgba(220, 38, 38, 0.25), rgba(245, 158, 11, 0.25));
+  border: 1px solid rgba(255, 215, 0, 0.45);
+  color: #ffd700;
+  font-size: 0.86rem;
+  font-weight: 800;
+  letter-spacing: 0.5px;
+  margin-bottom: 14px;
+}
+.welcome-logo {
+  width: 78px;
+  height: 78px;
+  border-radius: 18px;
+  object-fit: cover;
+  border: 2px solid #ffd700;
+  margin: 0 auto 12px;
+  display: block;
+}
+.welcome-title {
+  font-size: clamp(1.8rem, 4vw, 2.9rem);
+  font-weight: 900;
+  background: linear-gradient(90deg, #fff5cc, #ffd700, #fb923c, #fff5cc);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  line-height: 1.2;
+  margin-bottom: 8px;
+}
+.welcome-sub {
+  font-size: 1.02rem;
+  color: #cbd5e1;
+  margin-bottom: 20px;
+}
+.welcome-stats {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 24px;
+}
+.welcome-stat-chip {
+  padding: 8px 16px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 215, 0, 0.22);
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: #f8fafc;
+}
+.welcome-stat-chip strong {
+  color: #ffd700;
+  font-size: 1.05rem;
+}
+.welcome-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  max-width: 720px;
+  margin: 0 auto;
+}
+.welcome-actions .btn {
+  width: 100%;
+  max-width: none;
+  justify-content: center;
+  min-height: 52px;
+}
+.welcome-actions .btn-welcome-sub {
+  background: rgba(255, 255, 255, 0.08);
+  color: #f8fafc;
+  border: 1px solid rgba(255, 215, 0, 0.35);
+}
+.welcome-actions .btn-welcome-sub:hover {
+  background: rgba(255, 215, 0, 0.16);
+  border-color: #ffd700;
+}
+@media (max-width: 600px) {
+  .welcome-actions {
+    grid-template-columns: 1fr;
+  }
+}
+.welcome-guide-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+}
+.welcome-guide-card {
+  background: rgba(24, 22, 36, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-top: 3px solid var(--card-accent, #d4af37);
+  border-radius: 18px;
+  padding: 18px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  transition: transform 0.2s ease, border-color 0.2s ease;
+}
+.welcome-guide-card:hover {
+  transform: translateY(-3px);
+}
+.welcome-guide-card.step-import { --card-accent: #3b82f6; }
+.welcome-guide-card.step-prize  { --card-accent: #f59e0b; }
+.welcome-guide-card.step-remote { --card-accent: #a855f7; }
+.welcome-guide-card.step-stage  { --card-accent: #ef4444; }
+.welcome-guide-icon {
+  font-size: 1.8rem;
+  line-height: 1;
+}
+.welcome-guide-title {
+  font-size: 1rem;
+  font-weight: 800;
+  color: #ffffff;
+}
+.welcome-guide-desc {
+  font-size: 0.85rem;
+  color: #cbd5e1;
+  line-height: 1.5;
+}
+@media (max-width: 960px) {
+  .welcome-guide-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 580px) {
+  .welcome-guide-grid {
+    grid-template-columns: 1fr;
+  }
+  .welcome-hero {
+    padding: 22px 16px;
+  }
+}
+
+/* ==================== ORGANIZED TOPBAR GROUPS & FEATURE-THEMED TABS ==================== */
+.topbar-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px;
+  border-radius: 12px;
+  background: rgba(148, 163, 184, 0.1);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  flex-wrap: wrap;
+}
+.tab-btn[data-tab="import"].active       { background: linear-gradient(135deg, #2563eb, #1d4ed8); color: #fff; border-color: #2563eb; }
+.tab-btn[data-tab="participants"].active { background: linear-gradient(135deg, #059669, #047857); color: #fff; border-color: #059669; }
+.tab-btn[data-tab="prizes"].active       { background: linear-gradient(135deg, #d97706, #b45309); color: #fff; border-color: #d97706; }
+.tab-btn[data-tab="history"].active      { background: linear-gradient(135deg, #dc2626, #b91c1c); color: #fff; border-color: #dc2626; }
+.tab-btn[data-tab="settings"].active     { background: linear-gradient(135deg, #7c3aed, #6d28d9); color: #fff; border-color: #7c3aed; }
+
+#tab-import       { border-top: 4px solid #2563eb; }
+#tab-participants { border-top: 4px solid #059669; }
+#tab-prizes       { border-top: 4px solid #d97706; }
+#tab-history      { border-top: 4px solid #dc2626; }
+#tab-settings     { border-top: 4px solid #7c3aed; }
+
+.btn-scan-lens {
+  background: linear-gradient(135deg, #0ea5e9, #2563eb) !important;
+  color: #ffffff !important;
+  border: 1px solid rgba(56, 189, 248, 0.6) !important;
+  box-shadow: 0 6px 20px rgba(14, 165, 233, 0.35);
+}
+.btn-scan-lens:hover {
+  filter: brightness(1.1);
+  transform: translateY(-1px);
+}
+.btn-remote-ctrl {
+  background: linear-gradient(135deg, #9333ea, #6366f1) !important;
+  color: #ffffff !important;
+  border: 1px solid rgba(192, 132, 252, 0.6) !important;
+  box-shadow: 0 6px 20px rgba(147, 51, 234, 0.35);
+}
+.btn-remote-ctrl:hover {
+  filter: brightness(1.1);
+  transform: translateY(-1px);
+}
+
+.brand-wrap, .pres-brand { cursor: pointer; transition: opacity 0.18s ease; }
+.brand-wrap:hover, .pres-brand:hover { opacity: 0.82; }

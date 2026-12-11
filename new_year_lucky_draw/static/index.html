@@ -10,10 +10,66 @@
   <link rel="stylesheet" href="/static/styles.css" />
 </head>
 <body class="theme-light-modern">
+  <!-- ==================== WELCOME LANDING SCREEN ==================== -->
+  <div id="welcomeMode" class="welcome-screen">
+    <div class="welcome-container">
+      <section class="welcome-hero">
+        <div class="welcome-pill">✨ NEW YEAR LUCKY DRAW SYSTEM</div>
+        <img id="welcomeLogo" class="welcome-logo hidden" src="" alt="Logo" />
+        <h1 id="welcomeEventName" class="welcome-title">งานเลี้ยงสังสรรค์ปีใหม่ ประจำปี 2569</h1>
+        <p id="welcomeOrgName" class="welcome-sub">ระบบสุ่มจับรางวัลสำหรับองค์กร รองรับจอโปรเจกเตอร์และรีโมทมือถือแบบเรียลไทม์</p>
+
+        <div class="welcome-stats">
+          <span class="welcome-stat-chip">👥 ผู้เข้าร่วม <strong id="welcomeStatPart">0</strong> คน</span>
+          <span class="welcome-stat-chip">🎁 รายการรางวัล <strong id="welcomeStatPrize">0</strong> รายการ</span>
+          <span class="welcome-stat-chip">🏆 แจกไปแล้ว <strong id="welcomeStatWon">0</strong> รางวัล</span>
+        </div>
+
+        <div class="welcome-actions">
+          <button type="button" class="btn btn-gold btn-lg" onclick="enterSystemFromWelcome('admin')">
+            🚀 เริ่มต้นใช้งานระบบ (จัดการข้อมูล)
+          </button>
+          <button type="button" class="btn btn-red btn-lg" onclick="enterSystemFromWelcome('presentation')">
+            🎬 เข้าสู่หน้าจอโปรเจกเตอร์ทันที
+          </button>
+          <button type="button" class="btn btn-scan-lens btn-lg" onclick="openQrScannerModal()">
+            📷 สแกน QR เชื่อมต่อมือถือ
+          </button>
+          <button type="button" class="btn btn-remote-ctrl btn-lg" onclick="openRemoteQrModal()">
+            📱 รีโมทมือถือ (QR Code)
+          </button>
+        </div>
+      </section>
+
+      <section class="welcome-guide-grid">
+        <div class="welcome-guide-card step-import">
+          <div class="welcome-guide-icon">📥</div>
+          <div class="welcome-guide-title">1. นำเข้ารายชื่อ & รูปภาพ</div>
+          <div class="welcome-guide-desc">นำเข้าจาก Excel, CSV หรือเชื่อม Google Sheets พร้อมอัปเดตรูปภาพจาก Google Drive อัตโนมัติ</div>
+        </div>
+        <div class="welcome-guide-card step-prize">
+          <div class="welcome-guide-icon">🎁</div>
+          <div class="welcome-guide-title">2. ตั้งค่ารางวัล & โควตา</div>
+          <div class="welcome-guide-desc">แยกรางวัลใหญ่ (Grand Prize) และรางวัลทั่วไป เพิ่ม-ลดจำนวนรางวัลได้ตลอดแม้ระหว่างงาน</div>
+        </div>
+        <div class="welcome-guide-card step-remote">
+          <div class="welcome-guide-icon">📱</div>
+          <div class="welcome-guide-title">3. รีโมทกดสุ่มผ่านมือถือ</div>
+          <div class="welcome-guide-desc">สแกน QR Code จากหน้าจอหลักเพื่อเปิดปุ่ม START บนมือถือ กดปุ๊บจอใหญ่หมุนพร้อมกันทันที</div>
+        </div>
+        <div class="welcome-guide-card step-stage">
+          <div class="welcome-guide-icon">🎬</div>
+          <div class="welcome-guide-title">4. จับรางวัล & ประกาศผล</div>
+          <div class="welcome-guide-desc">โชว์รายชื่อผู้โชคดีฝั่งซ้าย-ขวา พร้อมเอฟเฟกต์พลุ ระบบจับใหม่กรณีไม่อยู่ และส่งออกประวัติเป็น Excel</div>
+        </div>
+      </section>
+    </div>
+  </div>
+
   <!-- ==================== ADMIN MODE ==================== -->
-  <div id="adminMode">
+  <div id="adminMode" class="hidden">
     <header class="topbar">
-      <div class="brand-wrap">
+      <div class="brand-wrap" onclick="switchMode('welcome')" title="คลิกเพื่อกลับหน้าแรก">
         <img id="adminLogo" class="brand-logo hidden" src="" alt="Logo" />
         <div>
           <div id="adminEventName" class="brand-title">งานเลี้ยงสังสรรค์ปีใหม่</div>
@@ -22,26 +78,31 @@
       </div>
       <div class="topbar-actions">
         <span id="saveStatusBadge" class="save-badge">บันทึกอัตโนมัติพร้อมใช้งาน ✓</span>
-        <button class="btn btn-outline btn-sm" onclick="downloadBackup()">สำรองข้อมูล (Backup)</button>
-        <label class="btn btn-outline btn-sm" style="cursor:pointer;">
-          กู้คืนข้อมูล (Restore)
-          <input type="file" id="restoreFileInput" accept=".json" class="hidden" onchange="restoreBackup(event)" />
-        </label>
-        <button class="btn btn-outline btn-sm" onclick="openQrScannerModal()">📷 สแกน QR (กล้อง)</button>
-        <button class="btn btn-outline btn-sm" onclick="openRemoteQrModal()">📱 กดสุ่มมือถือ (Remote)</button>
+        <div class="topbar-group">
+          <button class="btn btn-outline btn-sm" onclick="switchMode('welcome')">🏠 หน้าแรก</button>
+          <button class="btn btn-outline btn-sm" onclick="downloadBackup()">💾 สำรอง</button>
+          <label class="btn btn-outline btn-sm" style="cursor:pointer;">
+            📂 กู้คืน
+            <input type="file" id="restoreFileInput" accept=".json" class="hidden" onchange="restoreBackup(event)" />
+          </label>
+        </div>
+        <div class="topbar-group">
+          <button class="btn btn-scan-lens btn-sm" onclick="openQrScannerModal()">📷 สแกน QR</button>
+          <button class="btn btn-remote-ctrl btn-sm" onclick="openRemoteQrModal()">📱 รีโมทมือถือ</button>
+        </div>
         <button class="btn btn-gold" onclick="switchMode('presentation')">
-          🎬 เข้าสู่หน้าจอโปรเจกเตอร์ (Presentation Mode)
+          🎬 หน้าจอโปรเจกเตอร์
         </button>
       </div>
     </header>
 
     <main class="admin-container">
       <nav class="tabs">
-        <button class="tab-btn active" data-tab="settings" onclick="switchTab('settings')">⚙️ ตั้งค่าระบบ</button>
-        <button class="tab-btn" data-tab="import" onclick="switchTab('import')">📥 นำเข้า Excel / CSV / Google Sheets</button>
-        <button class="tab-btn" data-tab="participants" onclick="switchTab('participants')">👥 รายชื่อผู้เข้าร่วม (<span id="tabParticipantCount">0</span>)</button>
-        <button class="tab-btn" data-tab="prizes" onclick="switchTab('prizes')">🎁 จัดการรางวัล (<span id="tabPrizeCount">0</span>)</button>
-        <button class="tab-btn" data-tab="history" onclick="switchTab('history')">🏆 ประวัติผู้ได้รับรางวัล (<span id="tabWinnerCount">0</span>)</button>
+        <button class="tab-btn active" data-tab="import" onclick="switchTab('import')">📥 1. นำเข้าข้อมูล</button>
+        <button class="tab-btn" data-tab="participants" onclick="switchTab('participants')">👥 2. ผู้เข้าร่วม (<span id="tabParticipantCount">0</span>)</button>
+        <button class="tab-btn" data-tab="prizes" onclick="switchTab('prizes')">🎁 3. จัดการรางวัล (<span id="tabPrizeCount">0</span>)</button>
+        <button class="tab-btn" data-tab="history" onclick="switchTab('history')">🏆 4. ประวัติรางวัล (<span id="tabWinnerCount">0</span>)</button>
+        <button class="tab-btn" data-tab="settings" onclick="switchTab('settings')">⚙️ 5. ตั้งค่าระบบ</button>
       </nav>
 
       <!-- TAB 1: PARTICIPANTS -->
@@ -70,7 +131,7 @@
       </section>
 
       <!-- TAB 2: IMPORT -->
-      <section id="tab-import" class="panel hidden">
+      <section id="tab-import" class="panel">
         <div class="panel-header">
           <h2 class="panel-title">นำเข้ารายชื่อและรูปภาพจาก Excel / CSV / Google Sheets</h2>
           <button class="btn btn-red btn-sm" onclick="openClearParticipantsModal()">🗑️ ล้างรายชื่อเดิมทั้งหมด</button>
@@ -214,7 +275,7 @@
       </section>
 
       <!-- TAB 5: SETTINGS -->
-      <section id="tab-settings" class="panel">
+      <section id="tab-settings" class="panel hidden">
         <div class="panel-header">
           <h2 class="panel-title">ตั้งค่าระบบและรูปแบบงานปีใหม่</h2>
           <button class="btn btn-gold" onclick="saveSettings()">💾 บันทึกการตั้งค่า</button>
@@ -297,7 +358,7 @@
   <div id="presentationMode" class="presentation-screen hidden">
     <canvas id="presSparkleCanvas"></canvas>
     <header class="pres-header">
-      <div class="pres-brand">
+      <div class="pres-brand" onclick="switchMode('welcome')" title="คลิกเพื่อกลับหน้าแรก">
         <img id="presLogo" class="pres-logo hidden" src="" alt="Logo" />
         <div>
           <div id="presEventName" class="pres-event-name">งานเลี้ยงสังสรรค์ปีใหม่</div>
@@ -305,8 +366,9 @@
         </div>
       </div>
       <div class="pres-controls">
-        <button class="btn btn-outline btn-sm" onclick="openQrScannerModal()">📷 สแกน QR (กล้อง)</button>
-        <button class="btn btn-outline btn-sm" onclick="openRemoteQrModal()">📱 กดสุ่มมือถือ (Remote)</button>
+        <button class="btn btn-outline btn-sm" onclick="switchMode('welcome')">🏠 หน้าแรก</button>
+        <button class="btn btn-scan-lens btn-sm" onclick="openQrScannerModal()">📷 สแกน QR (กล้อง)</button>
+        <button class="btn btn-remote-ctrl btn-sm" onclick="openRemoteQrModal()">📱 กดสุ่มมือถือ (Remote)</button>
         <button id="presSoundBtn" class="btn btn-outline btn-sm" onclick="toggleSoundQuick()">🔊 เสียง: เปิด</button>
         <button class="btn btn-outline btn-sm" onclick="toggleFullscreen()">⛶ เต็มหน้าจอ</button>
         <button class="btn btn-outline btn-sm" onclick="switchMode('admin')">⚙️ โหมดผู้ดูแล</button>
@@ -394,6 +456,7 @@
         <button id="btnNextDraw" class="btn btn-gold btn-lg" onclick="nextDrawFromWinner()">🎲 สุ่มรางวัลถัดไป</button>
         <button class="btn btn-outline btn-lg" onclick="closeWinnerToPrizes()">🎁 กลับหน้ารายการรางวัล</button>
         <button class="btn btn-outline btn-lg" onclick="closeWinnerToHistory()">🏆 ดูประวัติผู้ได้รับรางวัล</button>
+        <button class="btn btn-outline btn-lg" onclick="closeWinnerToWelcome()">🏠 กลับหน้าแรก</button>
       </div>
     </div>
   </div>
@@ -581,10 +644,13 @@
   <div id="remoteControlMode" class="remote-screen hidden">
     <header class="remote-header">
       <div>
-        <div id="remoteEventName" class="remote-title">📱 รีโมทกดสุ่มรางวัล</div>
+        <div id="remoteEventName" class="remote-title" onclick="window.location.href='/'" style="cursor:pointer;" title="คลิกเพื่อกลับหน้าแรก">📱 รีโมทกดสุ่มรางวัล</div>
         <div id="remoteOrgName" style="font-size:0.78rem;color:#94a3b8;">ควบคุมหน้าจอโปรเจกเตอร์แบบเรียลไทม์</div>
       </div>
-      <span id="remoteConnPill" class="remote-conn-pill">🟢 เชื่อมต่อจอหลักแล้ว</span>
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end;">
+        <span id="remoteConnPill" class="remote-conn-pill">🟢 เชื่อมต่อจอหลักแล้ว</span>
+        <a href="/" class="btn btn-outline btn-sm" style="text-decoration:none;background:rgba(255,255,255,0.08);color:#f8fafc;border-color:rgba(255,215,0,0.35);">🏠 หน้าแรก</a>
+      </div>
     </header>
 
     <div class="remote-card">

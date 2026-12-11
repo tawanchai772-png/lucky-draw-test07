@@ -100,24 +100,63 @@ async function initApp() {
   try {
     await Promise.all([loadSettings(), loadParticipants(), loadPrizes(), loadWinners(), loadGsSyncStatus()]);
     setSaveStatus("saved", "บันทึกอัตโนมัติพร้อมใช้งาน ✓");
+    updateWelcomeSummary();
   } catch (err) {
     showToast("ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้: " + err.message, true);
   }
 }
 
+function enterSystemFromWelcome(targetMode) {
+  switchMode(targetMode || "admin");
+}
+
+function updateWelcomeSummary() {
+  const s = appState.settings || {};
+  const evEl = document.getElementById("welcomeEventName");
+  const orgEl = document.getElementById("welcomeOrgName");
+  const logoEl = document.getElementById("welcomeLogo");
+  if (evEl && s.event_name) evEl.textContent = s.event_name;
+  if (orgEl && s.org_name) orgEl.textContent = s.org_name;
+  if (logoEl) {
+    if (s.org_logo) {
+      logoEl.src = normalizeImgUrl(s.org_logo);
+      logoEl.classList.remove("hidden");
+    } else {
+      logoEl.classList.add("hidden");
+    }
+  }
+  const pEl = document.getElementById("welcomeStatPart");
+  const prEl = document.getElementById("welcomeStatPrize");
+  const wEl = document.getElementById("welcomeStatWon");
+  if (pEl) pEl.textContent = String((appState.participants || []).length);
+  if (prEl) prEl.textContent = String((appState.prizes || []).length);
+  if (wEl) wEl.textContent = String((appState.winners || []).filter((w) => (w.status || "won") === "won").length);
+}
+
 function switchMode(mode) {
+  const welcome = document.getElementById("welcomeMode");
   const admin = document.getElementById("adminMode");
   const pres = document.getElementById("presentationMode");
-  if (mode === "presentation") {
-    admin.classList.add("hidden");
-    pres.classList.remove("hidden");
+  if (mode === "welcome") {
+    admin?.classList.add("hidden");
+    pres?.classList.add("hidden");
+    welcome?.classList.remove("hidden");
+    presSparkleRunning = false;
+    stopDrawTimers();
+    stopRemoteSubscription();
+    updateWelcomeSummary();
+  } else if (mode === "presentation") {
+    welcome?.classList.add("hidden");
+    admin?.classList.add("hidden");
+    pres?.classList.remove("hidden");
     renderPresentationPrizes();
     backToPrizeSelect();
     startPresSparkles();
     startRemoteSubscription(handlePresentationRemoteSnapshot);
   } else {
-    pres.classList.add("hidden");
-    admin.classList.remove("hidden");
+    welcome?.classList.add("hidden");
+    pres?.classList.add("hidden");
+    admin?.classList.remove("hidden");
     presSparkleRunning = false;
     stopDrawTimers();
     stopRemoteSubscription();
@@ -1094,6 +1133,15 @@ function closeWinnerToHistory() {
   switchTab("history");
 }
 
+function closeWinnerToWelcome() {
+  currentRoundWinners = [];
+  pendingRedrawSlots = [];
+  stopCelebrationFX();
+  document.getElementById("winnerOverlay").classList.add("hidden");
+  syncRemoteCloseWinner("idle");
+  switchMode("welcome");
+}
+
 /* -------------------- CANVAS FIREWORKS & CONFETTI -------------------- */
 function startCelebrationFX() {
   const canvas = document.getElementById("fxCanvas");
@@ -1940,6 +1988,7 @@ function runSyncedPresentationSpin(snap) {
 /* -------------------- MOBILE REMOTE CONTROLLER FUNCTIONS -------------------- */
 async function initRemoteMode() {
   remoteSync.isRemote = true;
+  document.getElementById("welcomeMode")?.classList.add("hidden");
   document.getElementById("adminMode")?.classList.add("hidden");
   document.getElementById("presentationMode")?.classList.add("hidden");
   document.getElementById("remoteControlMode")?.classList.remove("hidden");
